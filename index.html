@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>体重トラッカー</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Hiragino Sans", "Meiryo", sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    padding: 20px;
+    color: #333;
+  }
+  .container {
+    max-width: 900px;
+    margin: 0 auto;
+  }
+  header {
+    text-align: center;
+    color: white;
+    margin-bottom: 24px;
+  }
+  header h1 {
+    font-size: 2em;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  header p { opacity: 0.9; font-size: 0.95em; }
+
+  .card {
+    background: white;
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 20px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15);
+  }
+  .card h2 {
+    font-size: 1.15em;
+    margin-bottom: 16px;
+    color: #555;
+    border-left: 4px solid #667eea;
+    padding-left: 10px;
+  }
+
+  /* Summary stats */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  .stat {
+    text-align: center;
+    padding: 14px 8px;
+    background: #f7f8fc;
+    border-radius: 10px;
+  }
+  .stat-label {
+    font-size: 0.78em;
+    color: #888;
+    margin-bottom: 4px;
+  }
+  .stat-value {
+    font-size: 1.4em;
+    font-weight: 700;
+    color: #667eea;
+  }
+  .stat-value .unit { font-size: 0.6em; color: #888; font-weight: normal; }
+  .stat-value.up { color: #e74c3c; }
+  .stat-value.down { color: #27ae60; }
+
+  /* Input form */
+  .form-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+  .form-group { flex: 1; min-width: 140px; }
+  .form-group label {
+    display: block;
+    font-size: 0.85em;
+    color: #666;
+    margin-bottom: 4px;
+  }
+  .form-group input {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 1em;
+    border: 2px solid #e0e4ec;
+    border-radius: 8px;
+    transition: border-color 0.2s;
+  }
+  .form-group input:focus {
+    outline: none;
+    border-color: #667eea;
+  }
+  button {
+    padding: 10px 22px;
+    font-size: 1em;
+    font-weight: 600;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.2s;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(102, 126, 234, 0.4); }
+  .btn-danger {
+    background: #fff;
+    color: #e74c3c;
+    border: 1px solid #e74c3c;
+    padding: 4px 10px;
+    font-size: 0.82em;
+  }
+  .btn-danger:hover { background: #e74c3c; color: white; }
+  .btn-secondary {
+    background: #f0f2f7;
+    color: #555;
+    font-size: 0.85em;
+    padding: 6px 14px;
+  }
+
+  /* Chart */
+  .chart-wrap {
+    position: relative;
+    height: 320px;
+  }
+
+  /* History table */
+  .history-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+  .history-header h2 { margin-bottom: 0; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th, td {
+    padding: 10px 8px;
+    text-align: left;
+    border-bottom: 1px solid #eef0f5;
+    font-size: 0.92em;
+  }
+  th {
+    color: #888;
+    font-weight: 600;
+    font-size: 0.8em;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  tr:hover { background: #fafbff; }
+  .diff-up { color: #e74c3c; }
+  .diff-down { color: #27ae60; }
+  .empty {
+    text-align: center;
+    color: #aaa;
+    padding: 30px;
+    font-size: 0.9em;
+  }
+
+  @media (max-width: 600px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    header h1 { font-size: 1.5em; }
+    .card { padding: 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>体重トラッカー</h1>
+    <p>毎日記録して推移を確認しよう</p>
+  </header>
+
+  <!-- Summary Stats -->
+  <div class="card">
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-label">最新</div>
+        <div class="stat-value" id="stat-latest">--<span class="unit"> kg</span></div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">前回比</div>
+        <div class="stat-value" id="stat-diff">--<span class="unit"> kg</span></div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">平均</div>
+        <div class="stat-value" id="stat-avg">--<span class="unit"> kg</span></div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">記録日数</div>
+        <div class="stat-value" id="stat-count">0<span class="unit"> 日</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Input Form -->
+  <div class="card">
+    <h2>記録を追加</h2>
+    <form id="weight-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label for="date-input">日付</label>
+          <input type="date" id="date-input" required>
+        </div>
+        <div class="form-group">
+          <label for="weight-input">体重 (kg)</label>
+          <input type="number" id="weight-input" step="0.1" min="0" max="300" placeholder="65.5" required>
+        </div>
+        <button type="submit" class="btn-primary">記録する</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Chart -->
+  <div class="card">
+    <h2>推移グラフ</h2>
+    <div class="chart-wrap">
+      <canvas id="chart"></canvas>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="card">
+    <div class="history-header">
+      <h2>履歴</h2>
+      <button class="btn-secondary" id="export-btn">CSVエクスポート</button>
+    </div>
+    <div id="history-container"></div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'weight-tracker-data';
+
+// Load & save
+function loadData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+function saveData(data) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+// Sort by date ascending
+function sortByDate(data) {
+  return [...data].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// Add or update entry (one per date)
+function upsertEntry(date, weight) {
+  const data = loadData();
+  const idx = data.findIndex(d => d.date === date);
+  if (idx >= 0) {
+    data[idx].weight = weight;
+  } else {
+    data.push({ date, weight });
+  }
+  saveData(data);
+}
+
+function deleteEntry(date) {
+  const data = loadData().filter(d => d.date !== date);
+  saveData(data);
+}
+
+// Format helpers
+function fmtDate(iso) {
+  const [y, m, d] = iso.split('-');
+  return `${y}/${m}/${d}`;
+}
+function fmtKg(n) { return n.toFixed(1); }
+
+// Chart
+let chart = null;
+function renderChart(data) {
+  const sorted = sortByDate(data);
+  const labels = sorted.map(d => fmtDate(d.date));
+  const weights = sorted.map(d => d.weight);
+
+  const ctx = document.getElementById('chart').getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 0, 320);
+  gradient.addColorStop(0, 'rgba(102, 126, 234, 0.35)');
+  gradient.addColorStop(1, 'rgba(102, 126, 234, 0.02)');
+
+  if (chart) chart.destroy();
+
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: '体重 (kg)',
+        data: weights,
+        borderColor: '#667eea',
+        backgroundColor: gradient,
+        borderWidth: 3,
+        fill: true,
+        tension: 0.35,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        pointBackgroundColor: '#fff',
+        pointBorderColor: '#667eea',
+        pointBorderWidth: 2,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: 'rgba(0,0,0,0.8)',
+          padding: 12,
+          callbacks: {
+            label: (ctx) => ` ${ctx.parsed.y.toFixed(1)} kg`
+          }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: false,
+          grid: { color: '#f0f2f7' },
+          ticks: {
+            callback: (v) => v + ' kg',
+            color: '#888'
+          }
+        },
+        x: {
+          grid: { display: false },
+          ticks: { color: '#888', maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }
+        }
+      }
+    }
+  });
+}
+
+// Stats
+function renderStats(data) {
+  const sorted = sortByDate(data);
+  const latestEl = document.getElementById('stat-latest');
+  const diffEl = document.getElementById('stat-diff');
+  const avgEl = document.getElementById('stat-avg');
+  const countEl = document.getElementById('stat-count');
+
+  countEl.innerHTML = `${sorted.length}<span class="unit"> 日</span>`;
+
+  if (sorted.length === 0) {
+    latestEl.innerHTML = `--<span class="unit"> kg</span>`;
+    diffEl.innerHTML = `--<span class="unit"> kg</span>`;
+    avgEl.innerHTML = `--<span class="unit"> kg</span>`;
+    diffEl.className = 'stat-value';
+    return;
+  }
+
+  const latest = sorted[sorted.length - 1].weight;
+  latestEl.innerHTML = `${fmtKg(latest)}<span class="unit"> kg</span>`;
+
+  if (sorted.length >= 2) {
+    const prev = sorted[sorted.length - 2].weight;
+    const diff = latest - prev;
+    const sign = diff > 0 ? '+' : '';
+    diffEl.innerHTML = `${sign}${fmtKg(diff)}<span class="unit"> kg</span>`;
+    diffEl.className = 'stat-value ' + (diff > 0 ? 'up' : diff < 0 ? 'down' : '');
+  } else {
+    diffEl.innerHTML = `--<span class="unit"> kg</span>`;
+    diffEl.className = 'stat-value';
+  }
+
+  const avg = sorted.reduce((s, d) => s + d.weight, 0) / sorted.length;
+  avgEl.innerHTML = `${fmtKg(avg)}<span class="unit"> kg</span>`;
+}
+
+// History table
+function renderHistory(data) {
+  const container = document.getElementById('history-container');
+  const sorted = sortByDate(data).reverse(); // newest first
+
+  if (sorted.length === 0) {
+    container.innerHTML = '<div class="empty">まだ記録がありません。最初の体重を入力してみましょう!</div>';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>日付</th><th>体重</th><th>前日比</th><th></th></tr></thead><tbody>';
+  const asc = sortByDate(data);
+  const indexByDate = {};
+  asc.forEach((d, i) => indexByDate[d.date] = i);
+
+  sorted.forEach(entry => {
+    const idx = indexByDate[entry.date];
+    let diffHtml = '-';
+    if (idx > 0) {
+      const diff = entry.weight - asc[idx - 1].weight;
+      const sign = diff > 0 ? '+' : '';
+      const cls = diff > 0 ? 'diff-up' : diff < 0 ? 'diff-down' : '';
+      diffHtml = `<span class="${cls}">${sign}${fmtKg(diff)} kg</span>`;
+    }
+    html += `<tr>
+      <td>${fmtDate(entry.date)}</td>
+      <td><strong>${fmtKg(entry.weight)} kg</strong></td>
+      <td>${diffHtml}</td>
+      <td><button class="btn-danger" data-date="${entry.date}">削除</button></td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  container.querySelectorAll('.btn-danger').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (confirm(`${fmtDate(btn.dataset.date)} の記録を削除しますか?`)) {
+        deleteEntry(btn.dataset.date);
+        renderAll();
+      }
+    });
+  });
+}
+
+function renderAll() {
+  const data = loadData();
+  renderStats(data);
+  renderChart(data);
+  renderHistory(data);
+}
+
+// Form submit
+document.getElementById('weight-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const date = document.getElementById('date-input').value;
+  const weight = parseFloat(document.getElementById('weight-input').value);
+  if (!date || isNaN(weight) || weight <= 0) return;
+
+  upsertEntry(date, weight);
+  document.getElementById('weight-input').value = '';
+  renderAll();
+});
+
+// CSV export
+document.getElementById('export-btn').addEventListener('click', () => {
+  const data = sortByDate(loadData());
+  if (data.length === 0) { alert('記録がありません'); return; }
+  const csv = '日付,体重(kg)\n' + data.map(d => `${d.date},${d.weight}`).join('\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `weight_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+// Init: set today's date as default
+document.getElementById('date-input').value = new Date().toISOString().slice(0, 10);
+renderAll();
+</script>
+</body>
+</html>
